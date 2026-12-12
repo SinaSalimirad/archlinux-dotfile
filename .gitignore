@@ -1,4 +1,5 @@
-# Local-only wallpapers and profile photos
+# Local-only theme overrides, wallpapers and profile photos
+dotfiles/sddm/theme/theme.conf.user
 dotfiles/sddm/theme/assets/backgrounds/local/
 dotfiles/sddm/theme/assets/avatars/local/
 

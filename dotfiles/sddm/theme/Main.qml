@@ -1,6 +1,7 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Window 2.15
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQml.Models
+import QtQuick.Controls.Basic
 import "components"
 
 Rectangle {
@@ -12,34 +13,135 @@ Rectangle {
 
     property bool darkMode: config.appearance !== "light"
     property var currentDate: new Date()
-    property string pendingAction: ""
+    property bool authenticating: false
+    property bool loginRevealed: false
+    property bool changingUser: false
+    property string selectedUser: config.defaultUser || userModel.lastUser || ""
+    property string feedback: ""
+    property string authenticationMessage: ""
+    readonly property int clockDateSize: 16
+    readonly property string fontFamily: Qt.fontFamilies().indexOf("Inter") >= 0
+        ? "Inter" : "sans-serif"
+    readonly property int edgeMargin: width < 1000 ? 24 : 48
+    readonly property bool validSession: sessionBox.currentIndex >= 0
+        && sessionBox.currentIndex < sessionBox.count
 
     readonly property color foreground: darkMode ? "#fafafa" : "#18181b"
-    readonly property color mutedForeground: darkMode ? "#a1a1aa" : "#71717a"
+    readonly property color mutedForeground: darkMode ? "#a1a1aa" : "#52525b"
     readonly property color surface: darkMode ? "#e616171a" : "#f2ffffff"
     readonly property color surfaceBorder: darkMode ? "#33ffffff" : "#d9e4e4e7"
     readonly property color fieldSurface: darkMode ? "#1f2024" : "#ffffff"
     readonly property color fieldBorder: darkMode ? "#38383f" : "#e4e4e7"
-    readonly property color primarySurface: darkMode ? "#fafafa" : "#18181b"
-    readonly property color primaryForeground: darkMode ? "#18181b" : "#fafafa"
+
+    function revealLogin(initialPassword) {
+        if (authenticating || powerDialog.visible || sessionBox.popup.visible)
+            return
+        loginRevealed = true
+        passwordField.text = initialPassword
+        if (usernameField.text.trim().length === 0) {
+            changingUser = true
+            usernameField.forceActiveFocus()
+        } else {
+            passwordField.forceActiveFocus()
+            passwordField.cursorPosition = passwordField.length
+        }
+    }
+
+    function changeUser() {
+        passwordField.clear()
+        feedback = ""
+        changingUser = true
+        usernameField.forceActiveFocus()
+        usernameField.selectAll()
+    }
+
+    function acceptUser() {
+        if (usernameField.text.trim().length === 0) {
+            feedback = "Enter your username."
+            usernameField.forceActiveFocus()
+            return
+        }
+        selectedUser = usernameField.text.trim()
+        changingUser = false
+        feedback = ""
+        passwordField.forceActiveFocus()
+    }
+
+    function hideLogin() {
+        if (authenticating || powerDialog.visible || sessionBox.popup.visible)
+            return
+        passwordField.clear()
+        idleInput.clear()
+        feedback = ""
+        changingUser = false
+        usernameField.text = selectedUser
+        loginRevealed = false
+        idleInput.forceActiveFocus()
+    }
 
     function attemptLogin() {
-        errorLabel.text = ""
+        if (authenticating || powerDialog.visible)
+            return
+        root.feedback = ""
+        authenticationMessage = ""
 
         if (usernameField.text.trim().length === 0) {
-            errorLabel.text = "Enter your username."
+            root.feedback = "Enter your username."
+            changingUser = true
             usernameField.forceActiveFocus()
             return
         }
 
         if (passwordField.text.length === 0) {
-            errorLabel.text = "Enter your password."
+            root.feedback = "Enter your password."
             passwordField.forceActiveFocus()
             return
         }
 
+        if (!validSession) {
+            root.feedback = "No desktop sessions available."
+            return
+        }
+        selectedUser = usernameField.text.trim()
+        changingUser = false
+        authenticating = true
+        root.feedback = "Signing in…"
         sddm.login(usernameField.text.trim(), passwordField.text, sessionBox.currentIndex)
     }
+
+    Instantiator {
+        model: userModel
+        delegate: QtObject {
+            required property string name
+            Component.onCompleted: {
+                if (root.selectedUser.length === 0)
+                    root.selectedUser = name
+            }
+        }
+    }
+
+    // Keep an actual text input focused while the card is hidden, including IME commits.
+    TextInput {
+        id: idleInput
+        width: 1
+        height: 1
+        anchors.centerIn: parent
+        opacity: 0
+        enabled: !root.loginRevealed && !root.authenticating
+        echoMode: TextInput.Password
+        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+        Accessible.name: "Type your password to sign in"
+        onTextEdited: {
+            if (text.length > 0) {
+                root.revealLogin(text)
+                clear()
+            }
+        }
+        Keys.onReturnPressed: root.revealLogin("")
+        Keys.onEnterPressed: root.revealLogin("")
+    }
+
+    Keys.onEscapePressed: root.hideLogin()
 
     Timer {
         interval: 1000
@@ -51,9 +153,10 @@ Rectangle {
     Image {
         id: wallpaper
         anchors.fill: parent
-        source: Qt.resolvedUrl(config.background)
+        source: Qt.resolvedUrl(config.background || "assets/backgrounds/default.svg")
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
+        opacity: root.darkMode ? 1 : 0.18
 
         onStatusChanged: {
             if (status === Image.Error &&
@@ -68,47 +171,28 @@ Rectangle {
         color: root.darkMode ? "#6509090b" : "#22ffffff"
     }
 
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop {
-                position: 0.0
-                color: root.darkMode ? "#9909090b" : "#66ffffff"
-            }
-            GradientStop {
-                position: 0.48
-                color: root.darkMode ? "#2209090b" : "#11ffffff"
-            }
-            GradientStop {
-                position: 1.0
-                color: root.darkMode ? "#7709090b" : "#33ffffff"
-            }
-        }
-    }
-
     // Top-left clock and date
     Column {
         id: clockBlock
         anchors.left: parent.left
         anchors.top: parent.top
-        anchors.leftMargin: 48
+        anchors.leftMargin: root.edgeMargin
         anchors.topMargin: 42
         spacing: 3
 
         Text {
             text: Qt.formatDateTime(root.currentDate, config.clockFormat)
             color: root.foreground
-            font.family: "Inter"
-            font.pixelSize: 54
+            font.family: root.fontFamily
+            font.pixelSize: root.clockDateSize
             font.weight: Font.DemiBold
-            font.letterSpacing: -1.5
         }
 
         Text {
             text: Qt.formatDateTime(root.currentDate, config.dateFormat)
             color: root.darkMode ? "#d4d4d8" : "#52525b"
-            font.family: "Inter"
-            font.pixelSize: 14
+            font.family: root.fontFamily
+            font.pixelSize: root.clockDateSize
             font.weight: Font.Medium
         }
     }
@@ -118,18 +202,21 @@ Rectangle {
         id: actionBar
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.rightMargin: 48
+        anchors.rightMargin: root.edgeMargin
         anchors.topMargin: 46
         spacing: 10
 
         IconButton {
             iconSource: Qt.resolvedUrl(root.darkMode
-                ? "assets/icons/power-light.svg"
-                : "assets/icons/power-dark.svg")
+                ? "assets/icons/sun-light.svg"
+                : "assets/icons/moon-dark.svg")
             darkMode: root.darkMode
-            accessibleName: "Power off"
-            enabled: sddm.canPowerOff
-            onClicked: root.pendingAction = "poweroff"
+            accessibleName: root.darkMode ? "Switch to light mode" : "Switch to dark mode"
+            onClicked: {
+                root.darkMode = !root.darkMode
+                if (!root.loginRevealed)
+                    idleInput.forceActiveFocus()
+            }
         }
 
         IconButton {
@@ -138,25 +225,42 @@ Rectangle {
                 : "assets/icons/restart-dark.svg")
             darkMode: root.darkMode
             accessibleName: "Restart"
-            enabled: sddm.canReboot
-            onClicked: root.pendingAction = "restart"
+            enabled: sddm.canReboot && !root.authenticating
+            onClicked: powerDialog.request("restart")
         }
 
         IconButton {
             iconSource: Qt.resolvedUrl(root.darkMode
-                ? "assets/icons/sun-light.svg"
-                : "assets/icons/moon-dark.svg")
+                ? "assets/icons/power-light.svg"
+                : "assets/icons/power-dark.svg")
             darkMode: root.darkMode
-            accessibleName: root.darkMode ? "Switch to light mode" : "Switch to dark mode"
-            onClicked: root.darkMode = !root.darkMode
+            accessibleName: "Power off"
+            enabled: sddm.canPowerOff && !root.authenticating
+            onClicked: powerDialog.request("poweroff")
         }
+
     }
 
     // Login card
     Rectangle {
         id: loginCard
-        width: 390
-        height: 492
+        visible: root.loginRevealed || opacity > 0
+        enabled: root.loginRevealed
+        opacity: root.loginRevealed ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        }
+        transform: Translate {
+            y: root.loginRevealed ? 0 : 8
+            Behavior on y {
+                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            }
+        }
+        width: Math.min(390, root.width - 32)
+        height: cardContent.implicitHeight + 56
+        Behavior on height {
+            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+        }
         anchors.centerIn: parent
         radius: 18
         color: root.surface
@@ -164,6 +268,14 @@ Rectangle {
         border.color: root.surfaceBorder
 
         Column {
+            id: cardContent
+            move: Transition {
+                NumberAnimation {
+                    properties: "x,y"
+                    duration: 140
+                    easing.type: Easing.OutCubic
+                }
+            }
             anchors.fill: parent
             anchors.leftMargin: 34
             anchors.rightMargin: 34
@@ -182,9 +294,14 @@ Rectangle {
                 clip: true
 
                 Image {
+                    id: avatarImage
                     anchors.fill: parent
                     anchors.margins: 2
-                    source: Qt.resolvedUrl(config.avatar)
+                    source: Qt.resolvedUrl(config.avatar || "assets/avatar.svg")
+                    onStatusChanged: {
+                        if (status === Image.Error && source !== Qt.resolvedUrl("assets/avatar.svg"))
+                            source = Qt.resolvedUrl("assets/avatar.svg")
+                    }
                     fillMode: Image.PreserveAspectCrop
                     smooth: true
                 }
@@ -192,33 +309,52 @@ Rectangle {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Welcome back"
+                text: root.selectedUser || "Select user"
                 color: root.foreground
-                font.family: "Inter"
+                font.family: root.fontFamily
                 font.pixelSize: 21
                 font.weight: Font.DemiBold
             }
 
-            Text {
+            Button {
+                id: changeUserButton
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Sign in to continue"
-                color: root.mutedForeground
-                font.family: "Inter"
-                font.pixelSize: 13
+                visible: !root.changingUser
+                enabled: !root.authenticating
+                text: "Change"
+                height: 32
+                leftPadding: 12
+                rightPadding: 12
+                contentItem: Text {
+                    text: changeUserButton.text
+                    font.family: root.fontFamily
+                    font.pixelSize: 13
+                    color: root.mutedForeground
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 6
+                    color: changeUserButton.hovered ? root.fieldSurface : "transparent"
+                    border.color: changeUserButton.visualFocus ? root.mutedForeground : "transparent"
+                }
+                onClicked: root.changeUser()
             }
-
-            Item { width: 1; height: 2 }
 
             TextField {
                 id: usernameField
+                visible: root.changingUser
+                Accessible.name: "Username"
+                enabled: !root.authenticating
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                 width: parent.width
                 height: 46
-                text: userModel.lastUser
+                text: root.selectedUser
                 placeholderText: "Username"
                 selectByMouse: true
                 color: root.foreground
                 placeholderTextColor: root.mutedForeground
-                font.family: "Inter"
+                font.family: root.fontFamily
                 font.pixelSize: 14
                 leftPadding: 14
                 rightPadding: 14
@@ -230,11 +366,14 @@ Rectangle {
                         ? (root.darkMode ? "#a1a1aa" : "#71717a")
                         : root.fieldBorder
                 }
-                onAccepted: passwordField.forceActiveFocus()
+                onAccepted: root.acceptUser()
             }
 
             TextField {
                 id: passwordField
+                Accessible.name: "Password"
+                enabled: !root.authenticating
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 width: parent.width
                 height: 46
                 placeholderText: "Password"
@@ -242,7 +381,7 @@ Rectangle {
                 selectByMouse: true
                 color: root.foreground
                 placeholderTextColor: root.mutedForeground
-                font.family: "Inter"
+                font.family: root.fontFamily
                 font.pixelSize: 14
                 leftPadding: 14
                 rightPadding: 14
@@ -257,112 +396,143 @@ Rectangle {
                 onAccepted: root.attemptLogin()
             }
 
-            ComboBox {
-                id: sessionBox
+            Text {
+                id: capsLockWarning
                 width: parent.width
-                height: 40
-                model: sessionModel
-                textRole: "name"
-                currentIndex: sessionModel.lastIndex >= 0
-                    ? sessionModel.lastIndex : 0
-                font.family: "Inter"
-                font.pixelSize: 13
-
-                contentItem: Text {
-                    leftPadding: 13
-                    rightPadding: 30
-                    text: sessionBox.displayText
-                    color: root.mutedForeground
-                    font: sessionBox.font
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                }
-
-                background: Rectangle {
-                    radius: 9
-                    color: root.fieldSurface
-                    border.width: 1
-                    border.color: root.fieldBorder
-                }
-
-                delegate: ItemDelegate {
-                    width: sessionBox.width
-                    contentItem: Text {
-                        text: name
-                        color: root.foreground
-                        font.family: "Inter"
-                        font.pixelSize: 13
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    highlighted: sessionBox.highlightedIndex === index
-                }
-
-                popup: Popup {
-                    y: sessionBox.height + 4
-                    width: sessionBox.width
-                    implicitHeight: contentItem.implicitHeight
-                    padding: 4
-
-                    contentItem: ListView {
-                        clip: true
-                        implicitHeight: contentHeight
-                        model: sessionBox.popup.visible
-                            ? sessionBox.delegateModel : null
-                        currentIndex: sessionBox.highlightedIndex
-                    }
-
-                    background: Rectangle {
-                        radius: 9
-                        color: root.darkMode ? "#202127" : "#ffffff"
-                        border.width: 1
-                        border.color: root.fieldBorder
-                    }
-                }
+                visible: keyboard.capsLock
+                text: "Caps Lock is on"
+                color: root.darkMode ? "#fcd34d" : "#92400e"
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
 
             Text {
                 id: errorLabel
                 width: parent.width
-                height: 18
-                color: "#ef4444"
-                font.family: "Inter"
+                height: Math.max(32, implicitHeight)
+                text: root.feedback || (root.validSession ? "" : "No desktop sessions available.")
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                color: root.authenticating ? root.mutedForeground
+                    : (root.darkMode ? "#fca5a5" : "#b91c1c")
+                font.family: root.fontFamily
                 font.pixelSize: 12
                 horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WordWrap
+            }
+        }
+    }
+
+    Row {
+        id: sessionBar
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: root.edgeMargin
+        anchors.bottomMargin: 40
+        spacing: 10
+
+        KeyboardLayoutIndicator {
+            id: layoutIndicator
+            keyboardModel: keyboard
+            darkMode: root.darkMode
+            fontFamily: root.fontFamily
+        }
+
+        ComboBox {
+            id: sessionBox
+            Accessible.name: "Desktop session"
+            enabled: !root.authenticating && count > 0
+            width: Math.min(250, root.width - 2 * root.edgeMargin - layoutIndicator.width - sessionBar.spacing)
+            height: 40
+            model: sessionModel
+            textRole: "name"
+            currentIndex: count > 0
+                ? Math.max(0, Math.min(sessionModel.lastIndex, count - 1)) : -1
+            font.family: root.fontFamily
+            font.pixelSize: 13
+
+            contentItem: Text {
+                leftPadding: 13
+                rightPadding: 30
+                text: sessionBox.count > 0 ? sessionBox.displayText : "No sessions available"
+                color: root.mutedForeground
+                font: sessionBox.font
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
             }
 
-            Button {
-                id: loginButton
-                width: parent.width
-                height: 44
-                text: "Sign in"
-                onClicked: root.attemptLogin()
+            background: Rectangle {
+                radius: 9
+                color: root.fieldSurface
+                border.width: 1
+                border.color: sessionBox.activeFocus ? root.mutedForeground : root.fieldBorder
+            }
 
+            indicator: Text {
+                x: sessionBox.width - width - 14
+                y: (sessionBox.height - height) / 2
+                text: "⌄"
+                color: root.foreground
+                font.pixelSize: 18
+            }
+
+            delegate: ItemDelegate {
+                id: sessionDelegate
+                required property string name
+                required property int index
+                height: 38
+                width: sessionBox.width
                 contentItem: Text {
-                    text: loginButton.text
-                    color: root.primaryForeground
-                    font.family: "Inter"
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                    horizontalAlignment: Text.AlignHCenter
+                    text: sessionDelegate.name
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: 13
                     verticalAlignment: Text.AlignVCenter
+                }
+                highlighted: sessionBox.highlightedIndex === sessionDelegate.index
+                background: Rectangle {
+                    radius: 6
+                    color: sessionDelegate.highlighted
+                        ? (root.darkMode ? "#3f3f46" : "#e4e4e7") : "transparent"
+                }
+            }
+
+            popup: Popup {
+                y: -height - 6
+                width: sessionBox.width
+                implicitHeight: Math.min(contentItem.implicitHeight + 2 * padding, 240)
+                padding: 4
+                enter: Transition {
+                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 100 }
+                }
+                exit: Transition {
+                    NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 80 }
+                }
+                onClosed: {
+                    if (!root.loginRevealed)
+                        idleInput.forceActiveFocus()
+                }
+
+                contentItem: ListView {
+                    clip: true
+                    implicitHeight: contentHeight
+                    model: sessionBox.popup.visible
+                        ? sessionBox.delegateModel : null
+                    currentIndex: sessionBox.highlightedIndex
+                    ScrollIndicator.vertical: ScrollIndicator { }
                 }
 
                 background: Rectangle {
                     radius: 9
-                    color: loginButton.down
-                        ? (root.darkMode ? "#d4d4d8" : "#27272a")
-                        : root.primarySurface
+                    color: root.darkMode ? "#202127" : "#ffffff"
+                    border.width: 1
+                    border.color: root.fieldBorder
                 }
-            }
-
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: sessionBox.displayText
-                color: root.mutedForeground
-                font.family: "Inter"
-                font.pixelSize: 11
             }
         }
     }
@@ -371,130 +541,31 @@ Rectangle {
         target: sddm
 
         function onLoginFailed() {
-            errorLabel.text = "Incorrect username or password."
+            root.authenticating = false
+            root.feedback = root.authenticationMessage
+                || "Sign-in failed. Check your credentials or try again later."
             passwordField.text = ""
             passwordField.forceActiveFocus()
         }
 
-        function onInformationMessage(message) {
-            errorLabel.text = message
+        function onInformationMessage(message: string) {
+            root.authenticationMessage = message
+            root.feedback = message
         }
     }
 
-    Component.onCompleted: {
-        if (usernameField.text.length > 0)
-            passwordField.forceActiveFocus()
-        else
-            usernameField.forceActiveFocus()
-    }
+    Component.onCompleted: idleInput.forceActiveFocus()
 
-    // Confirmation overlay for power actions
-    Rectangle {
-        id: confirmationOverlay
-        anchors.fill: parent
-        visible: root.pendingAction !== ""
-        z: 20
-        color: "#99000000"
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.pendingAction = ""
-        }
-
-        Rectangle {
-            width: 340
-            height: 190
-            anchors.centerIn: parent
-            radius: 14
-            color: root.darkMode ? "#18181b" : "#ffffff"
-            border.width: 1
-            border.color: root.darkMode ? "#3f3f46" : "#e4e4e7"
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: function(mouse) { mouse.accepted = true }
-            }
-
-            Column {
-                anchors.fill: parent
-                anchors.margins: 24
-                spacing: 12
-
-                Text {
-                    width: parent.width
-                    text: root.pendingAction === "poweroff"
-                        ? "Power off this device?"
-                        : "Restart this device?"
-                    color: root.foreground
-                    font.family: "Inter"
-                    font.pixelSize: 17
-                    font.weight: Font.DemiBold
-                }
-
-                Text {
-                    width: parent.width
-                    text: "Any unsaved work in other sessions may be lost."
-                    color: root.mutedForeground
-                    font.family: "Inter"
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
-                }
-
-                Item { width: 1; height: 4 }
-
-                Row {
-                    width: parent.width
-                    spacing: 8
-                    layoutDirection: Qt.RightToLeft
-
-                    Button {
-                        width: (parent.width - 8) / 2
-                        height: 38
-                        text: root.pendingAction === "poweroff" ? "Power off" : "Restart"
-                        onClicked: {
-                            if (root.pendingAction === "poweroff" && sddm.canPowerOff)
-                                sddm.powerOff()
-                            else if (root.pendingAction === "restart" && sddm.canReboot)
-                                sddm.reboot()
-                            root.pendingAction = ""
-                        }
-                        contentItem: Text {
-                            text: parent.text
-                            color: "#ffffff"
-                            font.family: "Inter"
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            radius: 8
-                            color: "#dc2626"
-                        }
-                    }
-
-                    Button {
-                        width: (parent.width - 8) / 2
-                        height: 38
-                        text: "Cancel"
-                        onClicked: root.pendingAction = ""
-                        contentItem: Text {
-                            text: parent.text
-                            color: root.foreground
-                            font.family: "Inter"
-                            font.pixelSize: 12
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            radius: 8
-                            color: root.darkMode ? "#27272a" : "#f4f4f5"
-                            border.width: 1
-                            border.color: root.fieldBorder
-                        }
-                    }
-                }
-            }
+    PowerDialog {
+        id: powerDialog
+        parent: root
+        darkMode: root.darkMode
+        fontFamily: root.fontFamily
+        onConfirmed: function(action) {
+            if (action === "poweroff" && sddm.canPowerOff)
+                sddm.powerOff()
+            else if (action === "restart" && sddm.canReboot)
+                sddm.reboot()
         }
     }
 }

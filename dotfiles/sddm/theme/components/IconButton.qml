@@ -1,46 +1,32 @@
-import QtQuick 2.15
+import QtQuick
+import QtQuick.Controls.Basic
 
-Item {
-    id: root
-
-    width: 42
-    height: 42
-
+Button {
+    id: control
+    implicitWidth: 42
+    implicitHeight: 42
     property url iconSource
     property string accessibleName: ""
     property bool darkMode: true
-    property bool hovered: false
-
-    signal clicked()
-
-    opacity: enabled ? 1.0 : 0.4
-
-    Rectangle {
-        anchors.fill: parent
-        radius: 10
-        color: root.hovered
-            ? (root.darkMode ? "#24ffffff" : "#12000000")
-            : (root.darkMode ? "#16ffffff" : "#d9ffffff")
-        border.width: 1
-        border.color: root.darkMode ? "#28ffffff" : "#dce4e4e7"
-    }
-
-    Image {
-        anchors.centerIn: parent
-        width: 18
-        height: 18
-        source: root.iconSource
+    Accessible.name: accessibleName
+    hoverEnabled: true
+    opacity: enabled ? 1 : 0.4
+    contentItem: Image {
+        source: control.iconSource
         sourceSize: Qt.size(18, 18)
-        smooth: true
+        fillMode: Image.Pad
     }
-
-    MouseArea {
-        anchors.fill: parent
-        enabled: root.enabled
-        hoverEnabled: true
-        onEntered: root.hovered = true
-        onExited: root.hovered = false
-        onClicked: root.clicked()
+    background: Rectangle {
+        radius: 10
+        color: control.down || control.hovered
+            ? (control.darkMode ? "#343438" : "#e4e4e7")
+            : (control.darkMode ? "#242427" : "#fafafa")
+        Behavior on color {
+            ColorAnimation { duration: 90 }
+        }
+        border.width: control.visualFocus ? 2 : 1
+        border.color: control.visualFocus
+            ? (control.darkMode ? "#fafafa" : "#18181b")
+            : (control.darkMode ? "#3f3f46" : "#d4d4d8")
     }
-
 }

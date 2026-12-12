@@ -1,0 +1,10 @@
+--- sddm
++++ sddm
+@@ -1,6 +1,6 @@
+ #%PAM-1.0
+ 
+-auth        include     system-login
++auth        include     sddm-auth-local
+ -auth       optional    pam_gnome_keyring.so
+ -auth       optional    pam_kwallet5.so
+ 
