@@ -1,0 +1,13 @@
+[SddmGreeterTheme]
+Name=SDDM Minimal
+Description=A quiet, minimal Qt 6 login screen
+Author=Local customization
+License=MIT
+Type=sddm-theme
+Version=0.1.0
+Website=
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=sddm-minimal
+Theme-API=2.0
+QtVersion=6

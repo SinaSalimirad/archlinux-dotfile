@@ -1,0 +1,25 @@
+# Local-only wallpapers and profile photos
+dotfiles/sddm/theme/assets/backgrounds/local/
+dotfiles/sddm/theme/assets/avatars/local/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Logs, caches and temporary output
+*.log
+.cache/
+.tmp/
+tmp/
+dist/
+build/
+
+# Secrets and machine-specific environment
+.env
+.env.*
+!.env.example
+*.key
+*.pem
